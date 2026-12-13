@@ -1,4 +1,12 @@
 *
 !requirements.txt
 !main.py
+!monitoring.py
 !policy.py
+!schemas.py
+!database.py
+!config.py
+!llm.py
+!dashboard.py
+!.streamlit
+!.streamlit/config.toml

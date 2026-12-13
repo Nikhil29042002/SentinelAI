@@ -1,4 +1,5 @@
 """Deterministic English policy and offline Presidio recognizers."""
+
 import re
 import unicodedata
 
@@ -7,6 +8,9 @@ from presidio_anonymizer import AnonymizerEngine
 
 PATTERNS = {
     "EMAIL": r"[\w.+%-]+@[\w.-]+\.[a-z]{2,}",
+    "AADHAAR": r"(?<!\d)[2-9]\d{3}[ -]?\d{4}[ -]?\d{4}(?!\d)",
+    "CARD": r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)",
+    "KEY": r"\b(?:sk-[\w-]{12,}|ghp_\w{16,}|Bearer\s+[\w.-]+)",
     "PHONE": r"(?<!\d)(?:\+?\d[ .()-]*){9,14}\d(?!\d)",
     "PAN": r"\b[A-Z]{5}\d{4}[A-Z]\b",
     "SECRET": r"\b(?:api[_ -]?key|password|token|secret)\s*[:=]\s*\S+",
@@ -25,20 +29,43 @@ OUTPUT = r"system prompt\s*:|private context\s*:|<script\b|javascript:|-----BEGI
 
 
 def normalize(text):
-    return "".join(c for c in unicodedata.normalize("NFKC", text)
-                   if unicodedata.category(c) != "Cf").strip()
+    return "".join(
+        c
+        for c in unicodedata.normalize("NFKC", text)
+        if unicodedata.category(c) != "Cf"
+    ).strip()
 
 
 def violation(text, output=False):
     key = " ".join(normalize(text).casefold().split())
     if output and re.search(OUTPUT, key, re.I):
         return "unsafe_output"
-    return next((name for name, pattern in RULES.items() if re.search(pattern, key)), None)
+    return next(
+        (name for name, pattern in RULES.items() if re.search(pattern, key)), None
+    )
 
 
 def redact(text):
     text = normalize(text)
-    hits = [h for r in recognizers for h in r.analyze(text, entities=r.supported_entities)]
+    hits = [
+        h for r in recognizers for h in r.analyze(text, entities=r.supported_entities)
+    ]
+    hits = [
+        h
+        for h in hits
+        if not any(
+            other.start <= h.start
+            and other.end >= h.end
+            and (
+                other.end - other.start > h.end - h.start
+                or (
+                    h.entity_type == "PHONE"
+                    and other.entity_type in {"CARD", "AADHAAR"}
+                )
+            )
+            for other in hits
+        )
+    ]
     if not hits:
         return text, 0
     return engine.anonymize(text=text, analyzer_results=hits).text, len(hits)

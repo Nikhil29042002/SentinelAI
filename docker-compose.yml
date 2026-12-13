@@ -1,0 +1,26 @@
+services:
+  backend:
+    build: .
+    image: sentinelai:local
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      SENTINEL_KEY: ${SENTINEL_KEY:?Set SENTINEL_KEY}
+      RATE_LIMIT: ${RATE_LIMIT:-300}
+      RETENTION_DAYS: ${RETENTION_DAYS:-30}
+      BLOCK_SCORE: ${BLOCK_SCORE:-70}
+    volumes: ["events:/data"]
+  frontend:
+    image: sentinelai:local
+    depends_on:
+      backend:
+        condition: service_healthy
+    environment:
+      API_URL: http://backend:8000
+      SENTINEL_KEY: ${SENTINEL_KEY:?Set SENTINEL_KEY}
+    ports: ["127.0.0.1:8501:8501"]
+    command: ["python","-m","streamlit","run","dashboard.py","--server.address=0.0.0.0","--server.headless=true"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://localhost:8501/_stcore/health',timeout=4)"]
+      interval: 15s
+volumes:
+  events:
